@@ -101,6 +101,16 @@ python train.py --train-data ../data/go/prothgt-train-graph.pt --val-data ../dat
 
 Before running the training script, make sure that the data files are correctly placed in the `data/go/` directory (see [data/README.md](data/README.md)).
 
+### Note on the evaluation protocol
+
+The GO train, validation and test graphs (`prothgt-train-graph.pt`, `prothgt-val-graph.pt`, `prothgt-test-graph.pt`) are split at the protein level. The knowledge graph was first filtered using UniRef90 clusters, retaining one representative protein per cluster, and the remaining proteins were partitioned 80/10/10. Each split is a separate graph, and proteins of one split are never seen while training or evaluating on another.
+
+Within each graph, `data_loader.py` randomly divides the protein–GO edges of the target sub-ontology into message-passing edges (70%) and supervision edges (30%). The supervision edges are the training targets in the training graph and the evaluation targets in the validation and test graphs. All other relations, including the proteins' annotations in the other two sub-ontologies, remain available for message passing.
+
+The test metrics reported by `train.py` therefore measure the completion of partially annotated, previously unseen proteins, not prediction for proteins without any known annotations. This protocol was used for model development, hyperparameter selection of the released models and the ablation analyses in the paper. The benchmark results reported in the paper (DeepHGAT, PROBE and CLEAN/NEW-392) follow the original split protocols of those benchmarks and are not produced by this script.
+
+To evaluate predictions for proteins whose GO annotations should not be visible to the model, use `--mask_existing` with `predict.py` (see [Making Predictions](#making-predictions)).
+
 ## Making Predictions
 
 To generate function predictions for a given protein list using ProtHGT, you can either use our web-service here: [ProtHGT Web-Service](https://huggingface.co/spaces/HUBioDataLab/ProtHGT) or run the `predict.py` script with the following example command. This script uses pre-trained ProtHGT models (TAPE, ESM-2 or ProtT5 embeddings); download them from [Hugging Face](https://huggingface.co/datasets/HUBioDataLab/ProtHGT) into `models/go/` (see [models/README.md](models/README.md)).
@@ -181,7 +191,7 @@ The output file is a csv file containing the following columns:
 - `Probability`: Probability of the prediction.
 - `known_annotation`: Whether the prediction is already an annotation of the protein in the input EC knowledge graph. For a complete EC number (L4), `True` if the protein has that EC number as a `protein_ec` edge. For L1–L3, `True` if the predicted class is a prefix of at least one of the protein's known complete EC numbers (e.g. a predicted `3.4.21` is known if the protein is annotated with `3.4.21.5`). The EC KG also stores explicit per-level protein edges (`protein_ec1/2/3`); these are exactly the prefixes of each protein's L4 numbers, so both definitions give the same result. The column always reports the status in the original KG, also when `--mask_existing` is set.
 
-**Known annotations and `--mask_existing`.** By default, the queried proteins' existing EC annotations in the knowledge graph are visible to the model during message passing, so predictions amount to *annotation completion*: known EC numbers typically receive high scores because they are part of the input. Use `known_annotation` to separate them from new candidates. With `--mask_existing`, all EC annotations of the queried proteins are hidden from the model, which simulates prediction for proteins without prior EC annotations. Use this mode for validation. Note that the proteins' GO annotations and sequence-similarity edges remain visible in this mode, and they are often informative of the EC class.
+**Known annotations and `--mask_existing`.** By default, the queried proteins' existing EC annotations in the knowledge graph are visible to the model during message passing, so predictions amount to *annotation completion*: known EC numbers typically receive high scores because they are part of the input. Use `known_annotation` to separate them from new candidates. With `--mask_existing`, all EC annotations of the queried proteins are hidden from the model, which simulates prediction for proteins without prior EC annotations. Use this mode for validation. Note that the proteins' GO annotations and sequence-similarity edges remain visible in this mode and may be informative of the EC class.
 
 Unlike the independent per-level scoring used for evaluation, `predict.py` runs the model as a top-down cascade: L1 is predicted first, and each deeper level is predicted only among the children of the levels kept above it. This yields hierarchically consistent predictions (every predicted L4 number has its predicted L3/L2/L1 ancestors), which is what you want when applying the model to new proteins; a prediction is kept at each level when its probability exceeds `--threshold`.
 
